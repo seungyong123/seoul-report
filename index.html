@@ -1,0 +1,90 @@
+<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>서울 32평 데일리 리포트</title><link rel=stylesheet href=style.css>
+<header><h1>서울 아파트 데일리 리포트</h1><p id=meta></p></header>
+<div class=chips id=filters>
+ <button data-f=all class=on>전체</button>
+ <button data-f=match>예산内 (10억 이하)</button>
+ <button data-f=sub>지하철 10분内</button>
+ <button data-f=sch>초등 5분内</button>
+ <button data-f=go>아빠 출퇴근 5km内 (가산)</button>
+ <button data-f=go2>엄마 출퇴근 5km内 (신촌)</button>
+ <button data-f=has32>32평 타입 확인</button>
+ <button data-f=seen>🕘 최근에 본 곳</button>
+</div>
+<div class=chips id=gulist style="margin-top:4px"></div>
+<div style="margin:8px 0;font-size:13px"><button id=cmpopen>🆚 비교표(<span id=cmpn>0</span>)</button> <button id=unhide>👁 숨김해제(<span id=hiden>0</span>)</button> <button id=sbtn>👁 인기순</button> <span id=tv style="color:#666"></span> <span style="color:#888">카드 우상단: 비교 추가 / 숨기기</span></div>
+<div id=brief style="margin:12px 0;padding:10px 14px;background:#fff8e1;border:1px solid #ffe082;border-radius:10px;font-size:14px"></div>
+<div id=cmpmodal style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99;overflow:auto"><div style="background:#fff;margin:24px auto;max-width:940px;padding:16px;border-radius:12px"><button id=cmpclose style="float:right">닫기</button><h3 style="margin:4px 0 10px">비교</h3><div id=cmptable></div></div></div>
+<style>.card{position:relative}.cmpb,.hdb{position:absolute;top:6px;z-index:3;border:0;border-radius:8px;padding:4px 8px;font-size:12px;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.25);background:#fff}.hdb{right:6px}.cmpb{right:36px}.cmpb.on{background:#1a73e8;color:#fff}#cmptable table{width:100%;border-collapse:collapse}#cmptable td,#cmptable th{border:1px solid #ddd;padding:5px 8px;font-size:13px;text-align:left}</style>
+<div class=grid id=grid></div>
+<footer>직방 공개 데이터 기반 · 점수 = 가격30/가산출퇴근9/신촌출퇴근9/초등18/지하철14/규모8/신축4/구매력8 (40대 부부+5세, 본인가산R&D·아내신촌 기준)</footer>
+<script>
+let ALL=[], F='all', S=0;
+const WMAP={'엄마':'mom','mom':'mom','아빠':'dad','dad':'dad'};
+{const w0=new URLSearchParams(location.search).get('who');if(w0&&WMAP[w0])localStorage.setItem('who',WMAP[w0]);}
+const WHO=localStorage.getItem('who')||'';
+const VC={}, vkey=b=>b.dataset.vkey+(WHO?'.'+WHO:'');
+const Q=[];let busy=0;
+const pump=()=>{if(busy||!Q.length)return;busy=1;const b=Q.shift();
+ fetch('https://abacus.jasoncameron.dev/get/seungyong123-seoul-report/'+encodeURIComponent(vkey(b)))
+  .then(r=>r.ok?r.json():null).then(j=>{if(j&&j.value!=null){VC[vkey(b)]=j.value;b.textContent='👁 '+j.value;}})
+  .catch(()=>{}).finally(()=>{busy=0;setTimeout(pump,150);});};
+const fillV=b=>{Q.push(b);pump();};
+const IO='IntersectionObserver'in window?new IntersectionObserver((es,ob)=>es.forEach(e=>{if(e.isIntersecting){ob.unobserve(e.target);fillV(e.target);}}),{rootMargin:'400px'}):{observe:fillV};
+let CMP=new Set(JSON.parse(localStorage.getItem('cmp')||'[]')), HID=new Set(JSON.parse(localStorage.getItem('hid')||'[]'));
+let GG=new Set(JSON.parse(localStorage.getItem('gg')||'[]'));
+function save(){localStorage.setItem('cmp',JSON.stringify([...CMP]));localStorage.setItem('hid',JSON.stringify([...HID]));localStorage.setItem('gg',JSON.stringify([...GG]));
+ document.getElementById('cmpn').textContent=CMP.size;document.getElementById('hiden').textContent=HID.size;}
+fetch('data.json').then(r=>r.json()).then(j=>{ALL=j.items;
+ document.getElementById('brief').innerHTML=j.brief||'';
+ document.getElementById('meta').textContent=`기준 서울·30평대·500세대+·예산 ${j.budget}억 · 갱신 ${j.generated}`;
+ document.getElementById('tv').textContent=j.total_views?`· 지금까지 목록 ${j.total_views.toLocaleString()}회 방문`:'';
+ fetch('https://abacus.jasoncameron.dev/get/seungyong123-seoul-report/index').then(r=>r.ok?r.json():{value:0}).then(x=>{document.getElementById('tv').textContent=`· 지금까지 목록 ${(x.value||0).toLocaleString()}회 방문`}).catch(()=>{}); render();drawGG();
+ try{const f=sessionStorage.getItem('f');
+  if(f&&f!=='all'){F=f;document.querySelectorAll('#filters button').forEach(b=>b.classList.toggle('on',b.dataset.f===f));render();}
+  const pos=+(sessionStorage.getItem('pos')||0);
+  if(pos){[0,120,400].forEach(t=>setTimeout(()=>scrollTo(0,pos),t));}}catch(e){}});
+addEventListener('pagehide',()=>{try{sessionStorage.setItem('pos',scrollY)}catch(e){}});
+history.scrollRestoration='manual';
+addEventListener('click',e=>{if(e.target.closest('a.card')||e.target.closest('a[href="../"]')){try{sessionStorage.setItem('pos',scrollY)}catch(e){}}});
+function fm(m){return m==null?'-':(m>=1000?(m/1000).toFixed(1)+'km':m+'m')}
+function render(){
+ const el=document.getElementById('grid');
+ const items=F==='seen'?(JSON.parse(localStorage.getItem('seen')||'[]')).map(o=>ALL.find(x=>x.id==o.i)).filter(Boolean)
+  :ALL.filter(x=>!HID.has(x.id)&&(GG.size==0||GG.has(x.gugun))&&(F==='all'?1:F==='match'?x.match:F==='sub'?x.subway_m<=800:F==='sch'?x.school_m<=350:F==='go'?x.gasan_km<=5:F==='go2'?x.sinchon_km<=5:x.has32));
+ el.innerHTML=(S?[...items].sort((a,b)=>(b.views||0)-(a.views||0)):items).map(x=>`<a class=card href=d/${x.id}.html>
+  <button class="cmpb${CMP.has(x.id)?' on':''}" data-id=${x.id}>비교</button><button class=hdb data-id=${x.id} title="숨기기">✕</button>
+  <img loading=lazy src="${x.image||''}">
+  <div class=b><span class=score>${x.score}</span><h3>${x.apt}</h3>
+  <div class=loc>${x.gugun} ${x.dong} · ${x.units.toLocaleString()}세대 · ${x.build_year}${x.type?' · '+x.type:''}</div>
+  <div class=price>${x.deal_eok?x.deal_eok+'억 <small>'+(x.price_kind==='분양가'?'권리거래(입주 전)':'최근 실거래')+'</small> <small style="color:#888">'+(x.price_kind==='분양가'?'분양가 '+x.price_eok+'억':'호가 '+x.price_eok+'억')+'</small>':x.price_eok+'억 <small>'+(x.price_kind==='분양가'?'⚠️ 분양가(입주 전·시세 별도)':'32평형 매물 호가')+'</small>'}${x.match?'':' <span class=tag-over>(+'+x.over_eok+'억)</span>'}</div>
+  <div class=badges>🚇 ${x.subway||'-'} · 🏢 ${x.gasan_km}km·${Math.round(6+x.gasan_km*4.5)}분 🏣 ${x.sinchon_km}km·${Math.round(6+x.sinchon_km*4.5)}분 🚸 ${fm(x.school_m)}${x.n_sale32!=null?` <span class=badge style="background:#e8f5e9;color:#1b5e20">🏠 32평 매물 ${x.n_sale32}${x.dup_extra?' (중개 '+(x.n_sale32+x.dup_extra)+'건)':(x.n_sale?' / 매매총 '+x.n_sale:'')}</span>`:''}${x.has32?' <span class=badge>32평✓</span>':''}${x.build_year>=2027?` <span class=badge style="background:#e3f2fd;color:#1565c0">🆕 ${x.build_year}년 입주(분양)</span>`:''}${x.zone?` <span class=badge style="background:#ede7f6;color:#4527a0">🎓 ${x.zone.split(' ')[0]}</span>`:''}${x.trend?` <span class=badge style="background:${x.trend.surge?'#ffebee;color:#c62828':'#eceff1;color:#455a64'}">📈1년 ${x.trend.y1==null?'-':(x.trend.y1>0?'+':'')+x.trend.y1+'%'}${x.trend.surge?' 급등':''}</span>`:''}${x.corridor==='suspect'?' <span class=badge style="background:#fff3e0;color:#b26a00">🚧 복도형 의심</span>':''}${x.corridor===false?' <span class=badge>내복도✓</span>':''}${x.rcount?` <span class=badge>리뷰 ${x.rcount}</span>`:''}${` <span class=badge data-vkey="d-${x.id}">👁 ${x.views||0}</span>`}</div>
+  </div></a>`).join('') || '<p>조건에 맞는 매물이 없습니다.</p>';
+ el.querySelectorAll('[data-vkey]').forEach(b=>{if(VC[b.dataset.vkey]!=null){b.textContent='👁 '+VC[b.dataset.vkey];}else{IO.observe(b);}});
+}
+document.getElementById('filters').onclick=e=>{if(e.target.dataset.f){F=e.target.dataset.f;
+ try{sessionStorage.setItem('f',F)}catch(e){}
+ document.querySelectorAll('#filters button').forEach(b=>b.classList.toggle('on',b===e.target));render();}};
+function drawGG(){const el=document.getElementById('gulist'),cnt={};ALL.forEach(x=>cnt[x.gugun]=(cnt[x.gugun]||0)+1);
+ el.innerHTML=`<button class="gg${GG.size?'':' on'}" data-g="__all">전체 구</button>`
+  +Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([g,n])=>`<button class="gg${GG.has(g)?' on':''}" data-g="${g}">${g} ${n}</button>`).join('');}
+document.getElementById('gulist').onclick=e=>{const b=e.target.closest('.gg');if(!b)return;const g=b.dataset.g;
+ g==='__all'?GG.clear():GG.has(g)?GG.delete(g):GG.add(g);save();drawGG();render();};
+document.addEventListener('click',e=>{const c=e.target.closest('.cmpb'),h=e.target.closest('.hdb');
+ if(c){e.preventDefault();const id=+c.dataset.id;CMP.has(id)?CMP.delete(id):CMP.add(id);c.classList.toggle('on');save();}
+ else if(h){e.preventDefault();HID.add(+h.dataset.id);save();render();}});
+const ROWS=[['가격',x=>x.deal_eok?x.deal_eok+'억 <small>실거래</small>':'호가 '+x.price_eok+'억'],['매물 호가',x=>x.price_eok+'억'],['32평 매물',x=>x.n_sale32??'-'],['추천점수',x=>x.score],['위치',x=>x.gugun+' '+x.dong],['세대/입주',x=>x.units.toLocaleString()+'세대 '+x.build_year],['지하철',x=>(x.subway||'-')+' '+fm(x.subway_m)],['초등',x=>(x.school||'-')+' '+fm(x.school_m)],['아빠 가산',x=>Math.round(6+x.gasan_km*4.5)+'분'],['엄마 신촌',x=>Math.round(6+x.sinchon_km*4.5)+'분'],['1년 추이',x=>x.trend?((x.trend.y1>0?'+':'')+x.trend.y1+'%'):'-'],['학군',x=>x.zone||'-']];
+document.addEventListener('DOMContentLoaded',()=>{
+document.getElementById('cmpopen').onclick=()=>{const rows=[...CMP].map(id=>ALL.find(x=>x.id===id)).filter(Boolean);
+ document.getElementById('cmptable').innerHTML=rows.length
+  ?'<table><tr><th></th>'+rows.map(x=>`<th><a href=d/${x.id}.html>${x.apt}</a></th>`).join('')+'</tr>'+ROWS.map(([n,f])=>'<tr><th>'+n+'</th>'+rows.map(x=>'<td>'+f(x)+'</td>').join('')+'</tr>').join('')+'</table>'
+  :'비교에 추가한 단지가 없어요 — 카드 우상단 <b>비교</b> 버튼을 눌러보세요.';
+ document.getElementById('cmpmodal').style.display='block';};
+document.getElementById('cmpclose').onclick=()=>document.getElementById('cmpmodal').style.display='none';
+document.getElementById('unhide').onclick=()=>{HID.clear();save();render();};
+document.getElementById('sbtn').onclick=e=>{S=S?0:1;e.target.classList.toggle('on',!!S);render();};
+save();
+ if(WHO){document.getElementById('tv').insertAdjacentHTML('beforebegin',
+  `<button id=whob style="background:#e8f5e9;border:1px solid #a5d6a7;border-radius:12px;padding:3px 9px;cursor:pointer">👤 ${WHO==='mom'?'엄마':'아빠'}</button> `);
+  document.getElementById('whob').onclick=()=>{localStorage.removeItem('who');location.href=location.pathname};}});
+</script><script>var h=function(u,n){fetch(u).then(function(r){if(!r.ok&&n>0)setTimeout(function(){h(u,n-1)},1500)}).catch(function(){if(n>0)setTimeout(function(){h(u,n-1)},1500)})};h('https://abacus.jasoncameron.dev/hit/seungyong123-seoul-report/index',2)</script>
